@@ -1,0 +1,195 @@
+{
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 1
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        0,
+        0
+      ],
+      "id": "15f97293-d53f-4b58-9712-a40cbecdeffe",
+      "name": "Schedule Trigger"
+    },
+    {
+      "parameters": {
+        "url": "https://httpbin.org/status/503",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          },
+          "timeout": 5000
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.3,
+      "position": [
+        208,
+        0
+      ],
+      "id": "b573b23b-c659-44c0-807e-bc34008ef569",
+      "name": "HTTP Request",
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "let state = 'UP';\nlet reason = 'OK';\n\nif ($json.error) {\n  state = 'DOWN';\n  reason = 'Request failed';\n} else if ($json.statusCode && $json.statusCode !== 200) {\n  state = 'DOWN';\n  reason = `HTTP status ${$json.statusCode}`;\n}\n\n// IMPORTANT: NO ARRAY, NO json wrapper\nreturn {\n  state,\n  reason,\n  checkedAt: new Date().toISOString()\n};\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        416,
+        0
+      ],
+      "id": "d5793761-78ec-4be7-a8d9-7320d28f1e81",
+      "name": "State Classifier"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Access node-level static memory (NEW n8n way)\nconst memory = $getWorkflowStaticData('node');\n\n// Initialize memory safely\nif (memory.failCount === undefined) {\n  memory.failCount = 0;\n}\nif (memory.lastState === undefined) {\n  memory.lastState = 'UP';\n}\nif (memory.alertSent === undefined) {\n  memory.alertSent = false;\n}\n\n// Current state from previous node\nconst currentState = $json.state;\n\nlet shouldAlert = false;\nlet alertType = null;\n\n// ---- SMART ALERT LOGIC ----\n\n// DOWN handling\nif (currentState === 'DOWN') {\n  memory.failCount += 1;\n\n  // Alert only on 3rd continuous failure\n  if (memory.failCount === 3 && memory.alertSent === false) {\n    shouldAlert = true;\n    alertType = 'DOWN';\n    memory.alertSent = true;\n  }\n}\n\n// Recovery handling\nif (currentState === 'UP') {\n  if (memory.lastState === 'DOWN' && memory.alertSent === true) {\n    shouldAlert = true;\n    alertType = 'RECOVERY';\n  }\n\n  // Reset counters\n  memory.failCount = 0;\n  memory.alertSent = false;\n}\n\n// Update last state\nmemory.lastState = currentState;\n\n// IMPORTANT: Run Once for Each Item → return plain object\nreturn {\n  shouldAlert,\n  alertType,\n  currentState,\n  failCount: memory.failCount\n};\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        624,
+        0
+      ],
+      "id": "0b89f21d-3309-42dc-83e5-9f484eb52984",
+      "name": "Smart Alert Logic"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "90c47e35-fe60-4f36-b603-5a9a0305e226",
+              "leftValue": "={{ $json.shouldAlert }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        832,
+        0
+      ],
+      "id": "7697b738-2014-4181-9ada-8c69ac89cee8",
+      "name": "If"
+    },
+    {
+      "parameters": {
+        "sendTo": "knawaz492@gmail.com",
+        "subject": "🚨 Website DOWN Alert",
+        "emailType": "text",
+        "message": "=🚨 ALERT: Website is DOWN\n\nCurrent State: {{$json.currentState}}\nFail Count: {{$json.failCount}}\nChecked At: {{$json.checkedAt}}\n\nPlease check immediately.\n",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        1040,
+        -96
+      ],
+      "id": "d345c61e-54ec-47e3-be19-90c2e5328536",
+      "name": "Send a message",
+      "webhookId": "dca470be-5f5e-43e1-a0e8-3f4684b9757e",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "rfI3KCj4k60zzV9h",
+          "name": "Gmail account"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Schedule Trigger": {
+      "main": [
+        [
+          {
+            "node": "HTTP Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP Request": {
+      "main": [
+        [
+          {
+            "node": "State Classifier",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "State Classifier": {
+      "main": [
+        [
+          {
+            "node": "Smart Alert Logic",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Smart Alert Logic": {
+      "main": [
+        [
+          {
+            "node": "If",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If": {
+      "main": [
+        [
+          {
+            "node": "Send a message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "7a05d9001a527db46e21f0a3aad3de6c732e4c803558948b3db331c1e8cb9224"
+  }
+}
